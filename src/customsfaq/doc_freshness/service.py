@@ -8,6 +8,7 @@ from customsfaq.doc_freshness.revision_feed import (
     cst_convert_to_canonical_unit,
     cst_resolve_point_in_time_signals,
 )
+from customsfaq.session_ledger.qa_invalidation import cst_write_clause_watermark
 
 
 class BondedClauseTelemetryService:
@@ -77,12 +78,16 @@ class BondedClauseTelemetryService:
                 "UPDATE cst_edition_ledger SET cst_generation = cst_generation + 1, cst_updated_at = ? WHERE cst_domain_slot = ?",
                 (cst_at, "telemetry"),
             )
+            cst_new_gen = self.current_cst_tel_gen()
+            # 条款级水位：补录读数（含低信任读数）生效后，引用该条文的旧回执据此失效
+            cst_write_clause_watermark(self._cst_conn, cst_tid, cst_new_gen, cst_at)
         return {
             "clause_id": cst_tid,
             "canonical_value": cst_cv,
             "canonical_unit": cst_cu,
             "schema_ver": cst_sv,
             "telemetry_generation": self.current_cst_tel_gen(),
+            "clause_watermark_generation": cst_new_gen,
         }
 
     def resolve_cst_bundle(self, clause_docs: Sequence[BondedClauseCatalogItem], cst_at: str) -> BondedClauseSignalBundle:

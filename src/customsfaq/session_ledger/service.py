@@ -10,8 +10,10 @@ from customsfaq.session_ledger.contracts import BondedClauseEditionVector, Bonde
 from customsfaq.session_ledger.qa_invalidation import (
     cst_atomic_write_json,
     cst_build_receipt_id,
-    cst_compare_editions,
+    cst_compare_receipt_scope,
     cst_compute_edition_digest,
+    cst_read_clause_watermark,
+    cst_write_clause_watermark,
 )
 
 
@@ -34,6 +36,14 @@ class BondedClauseAuditService:
             cst_res_g=cst_vals.get("restriction", 1),
             cst_tel_g=cst_vals.get("telemetry", 1),
         )
+
+    def read_cst_clause_telemetry_watermark(self) -> Dict[str, int]:
+        """读取各条文最近一次遥测入库对应的全局 telemetry 世代水位。"""
+        return cst_read_clause_watermark(self._cst_conn)
+
+    def mark_cst_clause_telemetry_revision(self, clause_id: str, telemetry_generation: int, at: str) -> None:
+        """在遥测补录事务内登记条文级水位，供回执条款级失效核验。"""
+        cst_write_clause_watermark(self._cst_conn, clause_id, telemetry_generation, at)
 
     def issue_cst_receipt(
         self,
@@ -114,7 +124,14 @@ class BondedClauseAuditService:
         if cst_slip is None:
             return BondedClauseReceiptCheck(cst_receipt_id=cst_receipt_id, cst_valid=False, cst_block_reason="CST_RECEIPT_NOT_FOUND")
         cst_live = self.read_cst_editions()
-        return cst_compare_editions(cst_receipt_id, cst_slip.cst_editions, cst_live)
+        cst_wm = self.read_cst_clause_telemetry_watermark()
+        return cst_compare_receipt_scope(
+            cst_receipt_id,
+            cst_slip.cst_editions,
+            cst_live,
+            cst_slip.cst_item_ids,
+            cst_wm,
+        )
 
     def submit_cst_feedback(self, cst_receipt_id: str, cst_note: str, cst_at: str) -> Dict[str, Any]:
         cst_chk = self.verify_cst_receipt(cst_receipt_id)

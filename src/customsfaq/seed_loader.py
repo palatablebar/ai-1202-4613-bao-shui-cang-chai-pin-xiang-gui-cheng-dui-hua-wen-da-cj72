@@ -7,6 +7,8 @@ import sqlite3
 from pathlib import Path
 from typing import Any, Dict, Optional
 
+from customsfaq.clause_corpus.doc_editions import cst_extract_clause_meta
+
 DEFAULT_CST_SEED_REL = Path("sample_data/baseline_seed.json")
 DEFAULT_CST_DIRTY_REL = Path("sample_data/dirty_scenario.json")
 
@@ -84,7 +86,8 @@ def load_cst_baseline_seed(
 
         snapshot_items = []
         for row in payload.get("items", []):
-            extra = dict(row.get("extra_meta", {}))
+            # 保留正文片段、租户/角色等顶层业务字段，供逐字引文与 ACL/适用条件核对
+            extra = cst_extract_clause_meta(row)
             tags = list(row.get("tags", []))
             conn.execute(
                 "INSERT OR REPLACE INTO cst_active_clauses "

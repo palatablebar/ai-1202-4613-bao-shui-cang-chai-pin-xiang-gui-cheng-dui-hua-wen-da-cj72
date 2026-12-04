@@ -88,6 +88,9 @@ class CustomsQaPipeline:
                 subject_id,
                 layer,
                 at,
+                cst_zone=zone,
+                cst_visible_ids=visibility.cst_visible_ids,
+                cst_query_seed=query_text,
             )
             slip = self.cst_audit.issue_cst_receipt(
                 parsed,
@@ -108,6 +111,10 @@ class CustomsQaPipeline:
                 "experiment_arm": plan_data["experiment_arm"],
                 "breaker_tripped": plan_data["breaker_tripped"],
                 "breaker_reason": plan_data["breaker_reason"],
+                "breaker_trigger": plan_data["breaker_trigger"],
+                "circuit_collapsed_clauses": plan_data["circuit_collapsed_clauses"],
+                "answer_policy": plan_data["answer_policy"],
+                "pending_verification": plan_data["pending_verification"],
                 "grounded_answer": plan_data["grounded_answer"],
                 "query_analysis": parsed.serialize_cst_query(),
                 "visibility": visibility.serialize_cst_visibility(),
@@ -186,6 +193,92 @@ class CustomsQaPipeline:
     def submit_cst_feedback(self, receipt_id: str, note: str, at: str) -> Dict[str, Any]:
         with self.cst_lock:
             return self.cst_audit.submit_cst_feedback(receipt_id, note, at)
+
+    def run_cst_revision_demo(self) -> Dict[str, Any]:
+        """一键演练公告修订期完整叙事：基线答复 → 信任骤降熔断 → 备选适用条件 → 条款级回执失效。"""
+        with self.cst_lock:
+            base = self.execute_cst_query(
+                query_text="拼箱掏箱单 拆箱申报时限",
+                at="2026-12-02T10:00:00Z",
+                zone="洋山保税区",
+                user_id="broker-01",
+                history=["保税仓拼箱分拨核注清单怎么报"],
+            )
+            late = self.execute_cst_query(
+                query_text="拼箱掏箱单 拆箱申报时限",
+                at="2026-12-02T20:05:00Z",
+                zone="洋山保税区",
+                user_id="broker-01",
+                history=["保税仓拼箱分拨核注清单怎么报"],
+            )
+            alt_wrong_zone = self.execute_cst_query(
+                query_text="跨区转关 铅封核验",
+                at="2026-12-02T10:00:00Z",
+                zone="洋山保税区",
+                user_id="broker-01",
+            )
+            alt_matched_zone = self.execute_cst_query(
+                query_text="跨区转关 铅封核验",
+                at="2026-12-02T10:00:00Z",
+                zone="前海保税区",
+                user_id="broker-01",
+            )
+            rid_preferred = base["receipt"]["receipt_id"]
+            rid_alternative = alt_matched_zone["receipt"]["receipt_id"]
+            backfill = self.ingest_cst_telemetry(
+                {
+                    "item_id": "CST-1301",
+                    "value": 0.12,
+                    "unit": "score",
+                    "schema_ver": "v2",
+                    "sampled_at": "2026-12-02T19:50:00Z",
+                    "ingested_at": "2026-12-02T20:10:00Z",
+                },
+                "2026-12-02T20:10:00Z",
+            )
+            chk_preferred = self.verify_cst_receipt(rid_preferred)
+            chk_alternative = self.verify_cst_receipt(rid_alternative)
+
+            def _brief_answer(res: Dict[str, Any]) -> Dict[str, Any]:
+                return {
+                    "at": res["evaluated_at"],
+                    "outcome_code": res["outcome_code"],
+                    "breaker_tripped": res["breaker_tripped"],
+                    "breaker_trigger": res.get("breaker_trigger", ""),
+                    "breaker_reason": res["breaker_reason"],
+                    "experiment_arm": res["experiment_arm"],
+                    "answer_policy": res.get("answer_policy", ""),
+                    "cited_ids": [e["clause_id"] for e in res["cited_passages"]],
+                    "disposition_classes": {
+                        e["clause_id"]: e["disposition_class"] for e in res["cited_passages"]
+                    },
+                    "condition_gaps": {
+                        e["clause_id"]: e["applicability"]["condition_gaps"] for e in res["cited_passages"]
+                    },
+                    "pending": [
+                        {"clause_id": p["clause_id"], "reason_code": p["reason_code"]}
+                        for p in res["pending_verification"]
+                    ],
+                    "grounded_answer_excerpt": res["grounded_answer"][:220],
+                }
+
+            return {
+                "scenario": "customs_announcement_revision_trust_circuit",
+                "narrative": "首选条文信任骤降→衰减排序→双时点截断→熔断引文-only→低信任补录条款级回执失效",
+                "baseline_10h": _brief_answer(base),
+                "revision_late_20h05": _brief_answer(late),
+                "alternative_wrong_zone": _brief_answer(alt_wrong_zone),
+                "alternative_matched_zone": _brief_answer(alt_matched_zone),
+                "backfill_low_trust": backfill,
+                "receipt_invalidation": {
+                    "preferred_receipt_id": rid_preferred,
+                    "preferred_receipt_item_ids": base["receipt"]["item_ids"],
+                    "preferred_check": chk_preferred,
+                    "alternative_receipt_id": rid_alternative,
+                    "alternative_receipt_item_ids": alt_matched_zone["receipt"]["item_ids"],
+                    "alternative_check": chk_alternative,
+                },
+            }
 
 
 BondedClausePipelineConflictError = BondedClauseCatalogConflictError

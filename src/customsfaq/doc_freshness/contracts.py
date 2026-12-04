@@ -1,5 +1,5 @@
 from dataclasses import dataclass, field
-from typing import Any, Dict
+from typing import Any, Dict, Tuple
 
 
 @dataclass(frozen=True)
@@ -71,6 +71,26 @@ class BondedClauseGuardrailSummary:
             "failure_rate": round(self.cst_fail_rate, 6),
             "breached": self.cst_breached,
             "breach_reason": self.cst_breach_msg,
+        }
+
+
+@dataclass(frozen=True)
+class BondedClauseTrustCircuit:
+    """信任度熔断判定：首选条文信任骤降、护栏 breached 或人工开关均会熔断。"""
+
+    cst_tripped: bool = False
+    cst_reason: str = ""
+    cst_trigger: str = ""
+    cst_collapsed: Tuple[str, ...] = ()
+    cst_threshold: float = 0.30
+
+    def serialize_cst_circuit(self) -> Dict[str, Any]:
+        return {
+            "tripped": self.cst_tripped,
+            "reason_code": self.cst_reason,
+            "trigger": self.cst_trigger,
+            "collapsed_clauses": list(self.cst_collapsed),
+            "low_trust_floor": self.cst_threshold,
         }
 
 

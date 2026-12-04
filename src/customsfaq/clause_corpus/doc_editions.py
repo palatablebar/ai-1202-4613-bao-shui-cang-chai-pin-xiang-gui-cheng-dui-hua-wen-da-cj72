@@ -5,6 +5,24 @@ from customsfaq.clause_corpus.contracts import BondedClauseCatalogItem, BondedCl
 
 _CST_EMPTY_SENTINELS = {"", "-", "n/a", "null", "none", "未知"}
 
+# 已提升为独立列或受校验的标准字段；其余顶层字段（passage/tenant/roles 等）
+# 作为条文业务元数据原样进入 cst_meta，供逐字引文、租户密级与适用条件核对使用。
+CST_CLAUSE_STANDARD_KEYS = {
+    "clause_id", "item_id", "title", "clause_title", "bonded_zone", "zone",
+    "spec_code", "code", "tags", "clause_trust_score", "base_metric",
+    "cst_base_score", "base_score", "exposure_pos", "is_new",
+    "window_start", "window_end", "extra_meta",
+}
+
+
+def cst_extract_clause_meta(cst_rec: Dict[str, Any]) -> Dict[str, Any]:
+    """从种子/暂存行提取条文元数据：合并 extra_meta 与未列级的顶层业务字段。"""
+    cst_meta: Dict[str, Any] = dict(cst_rec.get("extra_meta", {})) if isinstance(cst_rec.get("extra_meta"), dict) else {}
+    for cst_mk, cst_mv in cst_rec.items():
+        if cst_mk not in CST_CLAUSE_STANDARD_KEYS:
+            cst_meta[cst_mk] = cst_mv
+    return cst_meta
+
 
 def cst_validate_stage_rows(
     cst_raw_batch: Sequence[Dict[str, Any]],
@@ -59,16 +77,7 @@ def cst_validate_stage_rows(
             cst_bad.append(BondedClauseRejectedRow(cst_idx, cst_iid, "CST_INVALID_WINDOW", "cst_win_end <= cst_win_start"))
             continue
 
-        cst_std_keys = {
-            "clause_id", "item_id", "title", "clause_title", "bonded_zone", "zone",
-            "spec_code", "code", "tags", "clause_trust_score", "base_metric",
-            "cst_base_score", "base_score", "exposure_pos", "is_new",
-            "window_start", "window_end", "extra_meta",
-        }
-        cst_meta = dict(cst_rec.get("extra_meta", {})) if isinstance(cst_rec.get("extra_meta"), dict) else {}
-        for cst_mk, cst_mv2 in cst_rec.items():
-            if cst_mk not in cst_std_keys:
-                cst_meta[cst_mk] = cst_mv2
+        cst_meta = cst_extract_clause_meta(cst_rec)
 
         cst_seen_keys.add(cst_iid)
         cst_ok.append(

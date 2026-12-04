@@ -16,6 +16,30 @@ PYTHONPATH=src python3 -m unittest discover -s tests -p "test_*.py" -v
 pytest -q
 ```
 
+### 2.1 公告修订期信任衰减/熔断/条款级回执验收
+
+```bash
+PYTHONPATH=src python3 -m customsfaq init-db --force
+PYTHONPATH=src python3 -m customsfaq demo-revision
+PYTHONPATH=src python3 -m unittest tests.test_trust_revision_scenario -v
+```
+
+人工分步核验（默认库或 `CUSTOMSFAQ_DB_PATH` 指定独立库）：
+
+```bash
+# 基线：10:00 查询，未来低信任读数被截断，CST-1301 居首且引文偏移可回溯
+PYTHONPATH=src python3 -m customsfaq ask-customs \
+  --query "拼箱掏箱单 拆箱申报时限" --at "2026-12-02T10:00:00Z" \
+  --zone "洋山保税区" --user-id broker-01
+# 修订期：20:05 查询，0.15 低信任读数已生效 -> breaker_tripped=true、experiment_arm=control，
+# cited_passages 仅 CST-1302，CST-1301 出现在 pending_verification
+PYTHONPATH=src python3 -m customsfaq ask-customs \
+  --query "拼箱掏箱单 拆箱申报时限" --at "2026-12-02T20:05:00Z" \
+  --zone "洋山保税区" --user-id broker-01
+```
+
+回执条款级失效通过 HTTP 或 `verify-receipt` 核验：补录 CST-1301 遥测后，引用 CST-1301 的回执 `GET /api/v1/receipts/<id>` 返回 409 且 `reason_code=CST_TELEMETRY_CLAUSE_REVISED`、`stale_clauses=["CST-1301"]`；只引用 CST-1305 的回执仍返回 200 `valid=true`。
+
 ## 3. 容器化启动与重启持久化检查
 
 ```bash

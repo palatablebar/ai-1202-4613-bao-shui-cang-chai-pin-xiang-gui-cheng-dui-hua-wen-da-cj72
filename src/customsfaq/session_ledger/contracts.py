@@ -50,6 +50,7 @@ class BondedClauseReceiptCheck:
     cst_mismatched: Tuple[str, ...] = field(default_factory=tuple)
     cst_bound_ed: Dict[str, int] = field(default_factory=dict)
     cst_live_ed: Dict[str, int] = field(default_factory=dict)
+    cst_stale_clauses: Tuple[str, ...] = field(default_factory=tuple)
 
     def serialize_cst_check(self) -> Dict[str, Any]:
         return {
@@ -57,6 +58,7 @@ class BondedClauseReceiptCheck:
             "valid": self.cst_valid,
             "reason_code": self.cst_block_reason,
             "mismatched_slots": list(self.cst_mismatched),
+            "stale_clauses": list(self.cst_stale_clauses),
             "bound_editions": dict(self.cst_bound_ed),
             "live_editions": dict(self.cst_live_ed),
         }

@@ -70,6 +70,11 @@ def build_cst_parser() -> argparse.ArgumentParser:
     p_dirty = sub.add_parser("demo-dirty", help="演练脏查询退化、零结果轨迹与坏行隔离暂存")
     p_dirty.add_argument("--bundle", default=None, help="脏数据演练包 JSON 路径")
 
+    sub.add_parser(
+        "demo-revision",
+        help="演练公告修订期信任衰减、熔断引文-only、备选适用条件与条款级回执失效",
+    )
+
     p_stage = sub.add_parser("stage", help="暂存一批待发布目录 JSON 记录并隔离非法行")
     p_stage.add_argument("--batch-id", required=True, help="暂存批次编号")
     p_stage.add_argument("--input", required=True, help="待暂存 JSON 数组文件路径")
@@ -192,6 +197,10 @@ def run_cst_cli(argv: Optional[Sequence[str]] = None) -> int:
                     "stage_isolation": stage_res,
                 }
             )
+            return 0
+
+        if ns.command == "demo-revision":
+            _print_cst_json(pipe.run_cst_revision_demo())
             return 0
 
         if ns.command == "stage":
